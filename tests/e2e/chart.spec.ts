@@ -2,14 +2,15 @@ import { expect, test } from "@playwright/test";
 
 const bars = (page: import("@playwright/test").Page) => page.getByTestId("chart").getAttribute("data-bars").then(Number);
 
-test("renders candles for the default symbol", async ({ page }) => {
+test("renders candles for the default symbol", async ({ page }, testInfo) => {
   await page.goto("/");
   await expect(page.getByRole("button", { name: /ETHUSD/ })).toBeVisible();
   await expect(page.getByRole("radio", { name: "15m", exact: true })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("chart").locator("canvas").first()).toBeVisible();
   await expect.poll(() => bars(page)).toBeGreaterThan(100);
   await expect(page.getByTestId("last-price")).toBeVisible();
-  await expect(page.getByText("MOCK DATA")).toBeVisible();
+  // The badge shows only for the mock provider.
+  await expect(page.getByText("MOCK DATA")).toHaveCount(testInfo.project.name === "mock" ? 1 : 0);
 });
 
 test("switches through all four timeframes and updates the URL", async ({ page }) => {

@@ -221,7 +221,7 @@ const series = chart.addSeries(CandlestickSeries, { priceFormat: { type: 'price'
 
 | # | Phase | Deliverable | Needs creds? |
 |---|---|---|---|
-| 0 | **Access** | Request Candlestick API credentials from Chainlink (Data Streams team / sales form). Ask about rate limits and 4H candle alignment. | — |
+| 0 | **Access** | Create an API key in the self-service portal at app.chain.link → Data Streams (see README "Getting Chainlink credentials"). Feeds are paid subscriptions. | — |
 | 1 | **Scaffold** | `create-next-app` (TS, ESLint, no Tailwind unless you want it), vitest, Playwright, `.env.example`, `lightweight-charts@^5.3`. | No |
 | 2 | **Core libs + mock** | `timeframes`, `chunking`, `normalize`, `aggregator`, `ndjson`, and the mock provider, all with unit tests. | No |
 | 3 | **Chart + TF switching** | API routes on the mock provider, `CandleChart`, `TimeframeToggle`, `SymbolPicker`, and history loading. Static candles render for all 4 timeframes. | No |

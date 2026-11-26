@@ -1,3 +1,4 @@
+import { ChainlinkProvider, chainlinkConfigFromEnv } from "./chainlink/client";
 import { MockProvider } from "./mock";
 import type { PriceProvider } from "./types";
 
@@ -11,8 +12,7 @@ export function providerNameFromEnv(env: Record<string, string | undefined> = pr
 
 function createProvider(name: ProviderName): PriceProvider {
   if (name === "mock") return new MockProvider();
-  // Phase 6 (PLAN.md §8) adds the real client.
-  throw new Error("The chainlink provider isn't implemented yet. Use PRICE_PROVIDER=mock for now.");
+  return new ChainlinkProvider(chainlinkConfigFromEnv());
 }
 
 // Kept on globalThis so dev-mode hot reloads don't create a second instance
