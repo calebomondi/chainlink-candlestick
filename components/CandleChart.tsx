@@ -1,0 +1,99 @@
+"use client";
+
+import { CandlestickSeries, ColorType, createChart, CrosshairMode, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
+import { useEffect, useRef } from "react";
+import { formatCrosshairTime, formatTickMark } from "@/lib/chart-time";
+import { priceFormatFor } from "@/lib/format";
+import type { Candle } from "@/lib/providers/types";
+
+export const CHART_COLORS = {
+  background: "#0b0e11",
+  text: "#c7ccd1",
+  grid: "#1a1f26",
+  border: "#2a313b",
+  up: "#26a69a",
+  down: "#ef5350",
+} as const;
+
+interface Props {
+  candles: Candle[];
+  /** Identifies the series (`symbol|tf`). A new key resets zoom and scroll to the latest bars. */
+  seriesKey: string;
+}
+
+function toChartData(candles: Candle[]) {
+  return candles.map((c) => ({ ...c, time: c.time as UTCTimestamp }));
+}
+
+/** Owns one Lightweight Charts instance for its lifetime (PLAN.md §5.1). */
+export function CandleChart({ candles, seriesKey }: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const shownKey = useRef<string | null>(null);
+  const precision = useRef<number | null>(null);
+
+  // Create the chart once.
+  useEffect(() => {
+    const el = containerRef.current!;
+    const chart = createChart(el, {
+      autoSize: true,
+      layout: {
+        background: { type: ColorType.Solid, color: CHART_COLORS.background },
+        textColor: CHART_COLORS.text,
+        // TradingView attribution stays on (license requirement, PLAN.md §5.1).
+        attributionLogo: true,
+      },
+      grid: { vertLines: { color: CHART_COLORS.grid }, horzLines: { color: CHART_COLORS.grid } },
+      rightPriceScale: { borderColor: CHART_COLORS.border },
+      timeScale: {
+        borderColor: CHART_COLORS.border,
+        timeVisible: true,
+        secondsVisible: false,
+        rightOffset: 6,
+        tickMarkFormatter: formatTickMark,
+      },
+      localization: { timeFormatter: formatCrosshairTime },
+      crosshair: { mode: CrosshairMode.Magnet },
+    });
+    const series = chart.addSeries(CandlestickSeries, {
+      upColor: CHART_COLORS.up,
+      downColor: CHART_COLORS.down,
+      wickUpColor: CHART_COLORS.up,
+      wickDownColor: CHART_COLORS.down,
+      borderVisible: false,
+    });
+    chartRef.current = chart;
+    seriesRef.current = series;
+    return () => {
+      chart.remove();
+      chartRef.current = null;
+      seriesRef.current = null;
+      shownKey.current = null;
+    };
+  }, []);
+
+  // Push data; reset the view when the series changes.
+  useEffect(() => {
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    if (!chart || !series) return;
+
+    const last = candles.at(-1);
+    if (last) {
+      const fmt = priceFormatFor(last.close);
+      if (fmt.precision !== precision.current) {
+        precision.current = fmt.precision;
+        series.applyOptions({ priceFormat: { type: "price", ...fmt } });
+      }
+    }
+
+    series.setData(toChartData(candles));
+    if (shownKey.current !== seriesKey && candles.length > 0) {
+      shownKey.current = seriesKey;
+      chart.timeScale().resetTimeScale();
+    }
+  }, [candles, seriesKey]);
+
+  return <div ref={containerRef} className="chart-canvas" data-testid="chart" data-bars={candles.length} />;
+}

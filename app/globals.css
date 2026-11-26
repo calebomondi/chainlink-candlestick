@@ -1,6 +1,15 @@
 :root {
   --bg: #0b0e11;
+  --panel: #12161c;
+  --panel-2: #181d24;
+  --border: #2a313b;
   --fg: #c7ccd1;
+  --fg-dim: #7d8590;
+  --accent: #3b82f6;
+  --up: #26a69a;
+  --down: #ef5350;
+  --warn: #f5a524;
+  color-scheme: dark;
 }
 
 * {
@@ -14,4 +23,268 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Layout */
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.chart-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.chart-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+/* Timeframe toggle */
+
+.tf-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.tf-toggle button {
+  padding: 5px 12px;
+  background: transparent;
+  border: 0;
+  color: var(--fg-dim);
+}
+
+.tf-toggle button + button {
+  border-left: 1px solid var(--border);
+}
+
+.tf-toggle button:hover {
+  color: var(--fg);
+}
+
+.tf-toggle button.active {
+  background: var(--panel-2);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+/* Symbol picker */
+
+.symbol-picker {
+  position: relative;
+}
+
+.symbol-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.symbol-name {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.symbol-group {
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+
+.symbol-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  width: min(280px, calc(100vw - 32px));
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+
+.symbol-popover input {
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  outline: none;
+}
+
+.symbol-popover ul {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.symbol-heading {
+  padding: 8px 12px 4px;
+  color: var(--fg-dim);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.symbol-option {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.symbol-option.active {
+  background: var(--panel-2);
+}
+
+.symbol-option[aria-selected="true"] {
+  color: var(--accent);
+}
+
+.symbol-pair,
+.symbol-empty {
+  color: var(--fg-dim);
+}
+
+.symbol-empty {
+  padding: 8px 12px;
+}
+
+/* Price + badges */
+
+.last-price {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.last-price .price {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.change.up {
+  color: var(--up);
+}
+
+.change.down {
+  color: var(--down);
+}
+
+.badge {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.badge.mock {
+  color: var(--warn);
+  border: 1px solid var(--warn);
+}
+
+/* Overlays */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgb(11 14 17 / 0.7);
+  color: var(--fg-dim);
+  text-align: center;
+  padding: 16px;
+}
+
+.overlay.error {
+  color: var(--down);
+}
+
+.overlay button {
+  padding: 6px 16px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.spinner {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.fatal {
+  padding: 24px;
+}
+
+.shell-loading {
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  color: var(--fg-dim);
 }

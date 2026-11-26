@@ -3,11 +3,12 @@ export interface PriceFormat {
   minMove: number;
 }
 
-/** Decimal places by price magnitude (PLAN.md §5.1). */
+/** Decimal places by price magnitude (PLAN.md §5.1, plus a 3-decimal tier for 10–1000, e.g. stocks and USDJPY). */
 export function priceFormatFor(price: number): PriceFormat {
   const p = Math.abs(price);
   let precision: number;
   if (!Number.isFinite(p) || p >= 1000) precision = 2;
+  else if (p >= 10) precision = 3;
   else if (p >= 1) precision = 4;
   else if (p >= 0.01) precision = 6;
   else precision = 8;

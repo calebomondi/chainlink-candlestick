@@ -1,8 +1,57 @@
-export default function Home() {
+import { Suspense } from "react";
+import { ChartShell } from "@/components/ChartShell";
+import { getProvider, providerNameFromEnv } from "@/lib/providers";
+import { getCatalog } from "@/lib/server/symbols";
+import { DEFAULT_TIMEFRAME, isTimeframe } from "@/lib/timeframes";
+
+const PREFERRED_DEFAULTS = ["ETHUSD", "BTCUSD"];
+
+function first(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export default function Home({ searchParams }: PageProps<"/">) {
   return (
-    <main style={{ padding: 24 }}>
-      <h1>Chainlink Candlestick</h1>
-      <p>Scaffold is up. The chart arrives in phase 3 (see PLAN.md §8).</p>
-    </main>
+    <>
+      <h1 className="visually-hidden">Chainlink Candlestick</h1>
+      {/* searchParams and the symbol catalog are request-time data, so they stream in under Suspense. */}
+      <Suspense fallback={<div className="shell-loading" role="status">Loading…</div>}>
+        <ChartPage searchParams={searchParams} />
+      </Suspense>
+    </>
+  );
+}
+
+async function ChartPage({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
+  const params = await searchParams;
+  let catalog;
+  try {
+    catalog = await getCatalog(getProvider());
+  } catch (err) {
+    console.error("Failed to load symbols", err);
+    return (
+      <main className="fatal">
+        <p>Couldn&apos;t load the symbol list. Check the server configuration and try again.</p>
+      </main>
+    );
+  }
+
+  const known = new Set(catalog.symbols.map((s) => s.symbol));
+  const requested = first(params.symbol)?.toUpperCase();
+  const symbol =
+    requested && known.has(requested)
+      ? requested
+      : (PREFERRED_DEFAULTS.find((s) => known.has(s)) ?? catalog.symbols[0]?.symbol ?? "");
+  const tfParam = first(params.tf)?.toLowerCase();
+  const tf = isTimeframe(tfParam) ? tfParam : DEFAULT_TIMEFRAME;
+
+  return (
+    <ChartShell
+      initialSymbol={symbol}
+      initialTf={tf}
+      symbols={catalog.symbols}
+      groups={catalog.groups}
+      providerName={providerNameFromEnv()}
+    />
   );
 }
