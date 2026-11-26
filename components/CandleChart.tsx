@@ -1,6 +1,6 @@
 "use client";
 
-import { CandlestickSeries, ColorType, createChart, CrosshairMode, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
+import { CandlestickSeries, ColorType, createChart, CrosshairMode, type CandlestickData, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import type { LiveChartApi } from "@/hooks/useLiveBar";
 import { formatCrosshairTime, formatTickMark } from "@/lib/chart-time";
@@ -22,14 +22,21 @@ interface Props {
   seriesKey: string;
   /** Imperative handle for live updates. */
   ref?: Ref<LiveChartApi>;
+  /** Called when the view scrolls within a few bars of the oldest loaded bar. */
+  onReachStart?: () => void;
+  /** Bar under the crosshair, or null when the pointer leaves. */
+  onHover?: (bar: Candle | null) => void;
 }
+
+/** Load older history when fewer than this many bars remain left of the view (PLAN.md §5.4). */
+const LOAD_OLDER_THRESHOLD = 20;
 
 function toChartData(candles: Candle[]) {
   return candles.map((c) => ({ ...c, time: c.time as UTCTimestamp }));
 }
 
 /** Owns one Lightweight Charts instance for its lifetime (PLAN.md §5.1). */
-export function CandleChart({ candles, seriesKey, ref }: Props) {
+export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -37,6 +44,11 @@ export function CandleChart({ candles, seriesKey, ref }: Props) {
   const precision = useRef<number | null>(null);
   /** Time of the newest bar on the chart; null while the chart has no data. */
   const lastTime = useRef<number | null>(null);
+  const firstTime = useRef<number | null>(null);
+  const callbacks = useRef({ onReachStart, onHover });
+  useEffect(() => {
+    callbacks.current = { onReachStart, onHover };
+  });
 
   useImperativeHandle(
     ref,
@@ -85,12 +97,22 @@ export function CandleChart({ candles, seriesKey, ref }: Props) {
     });
     chartRef.current = chart;
     seriesRef.current = series;
+
+    chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+      if (range && firstTime.current !== null && range.from < LOAD_OLDER_THRESHOLD) callbacks.current.onReachStart?.();
+    });
+    chart.subscribeCrosshairMove((param) => {
+      const d = param.time !== undefined ? (param.seriesData.get(series) as CandlestickData<UTCTimestamp> | undefined) : undefined;
+      callbacks.current.onHover?.(d && "open" in d ? { time: d.time, open: d.open, high: d.high, low: d.low, close: d.close } : null);
+    });
+
     return () => {
       chart.remove();
       chartRef.current = null;
       seriesRef.current = null;
       shownKey.current = null;
       lastTime.current = null;
+      firstTime.current = null;
     };
   }, []);
 
@@ -109,8 +131,11 @@ export function CandleChart({ candles, seriesKey, ref }: Props) {
       }
     }
 
+    // Prepending older bars needs no view adjustment: LWC anchors the view to the
+    // newest bar, so the same bars stay on screen (covered by an e2e test).
     series.setData(toChartData(candles));
     lastTime.current = last ? last.time : null;
+    firstTime.current = candles[0]?.time ?? null;
     if (shownKey.current !== seriesKey && candles.length > 0) {
       shownKey.current = seriesKey;
       chart.timeScale().resetTimeScale();

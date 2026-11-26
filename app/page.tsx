@@ -1,8 +1,10 @@
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ChartShell } from "@/components/ChartShell";
 import { getProvider, providerNameFromEnv } from "@/lib/providers";
 import { getCatalog } from "@/lib/server/symbols";
+import { LAST_VIEW_COOKIE, parseLastView } from "@/lib/last-view";
 import { DEFAULT_TIMEFRAME, isTimeframe } from "@/lib/timeframes";
 
 const PREFERRED_DEFAULTS = ["ETHUSD", "BTCUSD"];
@@ -39,13 +41,15 @@ async function ChartPage({ searchParams }: Pick<PageProps<"/">, "searchParams">)
     );
   }
 
+  // URL params win; otherwise reopen the last view from the cookie.
+  const lastView = parseLastView((await cookies()).get(LAST_VIEW_COOKIE)?.value);
   const known = new Set(catalog.symbols.map((s) => s.symbol));
-  const requested = first(params.symbol)?.toUpperCase();
+  const requested = first(params.symbol)?.toUpperCase() ?? lastView?.symbol;
   const symbol =
     requested && known.has(requested)
       ? requested
       : (PREFERRED_DEFAULTS.find((s) => known.has(s)) ?? catalog.symbols[0]?.symbol ?? "");
-  const tfParam = first(params.tf)?.toLowerCase();
+  const tfParam = first(params.tf)?.toLowerCase() ?? lastView?.tf;
   const tf = isTimeframe(tfParam) ? tfParam : DEFAULT_TIMEFRAME;
 
   return (

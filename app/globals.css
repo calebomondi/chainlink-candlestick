@@ -332,3 +332,59 @@ button {
     animation: none;
   }
 }
+
+/* OHLC legend */
+
+.ohlc {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  max-width: calc(100% - 90px);
+  font-size: 12px;
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.ohlc b {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.ohlc .up {
+  color: var(--up);
+}
+
+.ohlc .down {
+  color: var(--down);
+}
+
+.change-label {
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+
+.older-loading {
+  position: absolute;
+  bottom: 40px;
+  left: 12px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+
+.spinner.small {
+  width: 12px;
+  height: 12px;
+}

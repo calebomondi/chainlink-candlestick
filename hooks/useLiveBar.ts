@@ -20,6 +20,12 @@ export interface LivePrice {
   time: number;
 }
 
+interface LiveState extends LivePrice {
+  key: string;
+  /** The live bar for `key` after this tick, if the aggregator is running. */
+  bar: Candle | null;
+}
+
 /**
  * Wires live ticks into the chart (PLAN.md §5.3):
  * - the stream is opened before history arrives, and ticks are buffered;
@@ -33,11 +39,11 @@ export function useLiveBar(
   candles: Candle[],
   candlesKey: string,
   chart: RefObject<LiveChartApi | null>,
-): { status: LiveStatus; livePrice: LivePrice | null } {
+): { status: LiveStatus; livePrice: LivePrice | null; liveBar: Candle | null } {
   const key = `${symbol}|${tf}`;
   const buffer = useRef<{ symbol: string; ticks: Tick[] }>({ symbol, ticks: [] });
   const agg = useRef<{ key: string; agg: LiveBarAggregator } | null>(null);
-  const [livePrice, setLivePrice] = useState<LivePrice | null>(null);
+  const [live, setLive] = useState<LiveState | null>(null);
 
   const onTick = useCallback(
     (tick: Tick) => {
@@ -46,12 +52,13 @@ export function useLiveBar(
       ticks.push(tick);
       if (ticks.length > BUFFER_LIMIT) ticks.splice(0, ticks.length - BUFFER_LIMIT);
 
-      setLivePrice({ symbol: tick.symbol, price: tick.price, time: tick.time });
       const a = agg.current;
+      let bar: Candle | null = null;
       if (a && a.key === key) {
-        const bar = a.agg.push(tick.price, tick.time);
+        bar = a.agg.push(tick.price, tick.time);
         if (bar) chart.current?.update(bar);
       }
+      setLive({ key, symbol: tick.symbol, price: tick.price, time: tick.time, bar: bar ?? a?.agg.bar() ?? null });
     },
     [key, chart],
   );
@@ -83,5 +90,9 @@ export function useLiveBar(
     if (bar) chart.current?.update(bar);
   }, [candles, candlesKey, key, symbol, tf, chart]);
 
-  return { status, livePrice: livePrice?.symbol === symbol ? livePrice : null };
+  return {
+    status,
+    livePrice: live?.symbol === symbol ? live : null,
+    liveBar: live?.key === key ? live.bar : null,
+  };
 }

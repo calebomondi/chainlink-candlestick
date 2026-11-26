@@ -4,9 +4,12 @@ import { useCallback, useRef, useState } from "react";
 import { useCandles } from "@/hooks/useCandles";
 import { useLiveBar, type LiveChartApi } from "@/hooks/useLiveBar";
 import { formatChange, formatPrice } from "@/lib/format";
+import { LAST_VIEW_COOKIE, serializeLastView } from "@/lib/last-view";
 import type { Candle, SymbolInfo } from "@/lib/providers/types";
+import { sessionOpen } from "@/lib/session";
 import type { Timeframe } from "@/lib/timeframes";
 import { CandleChart } from "./CandleChart";
+import { OhlcLegend } from "./OhlcLegend";
 import { StatusDot } from "./StatusDot";
 import { SymbolPicker } from "./SymbolPicker";
 import { TimeframeToggle } from "./TimeframeToggle";
@@ -22,41 +25,51 @@ interface Props {
 /** Stable empty series, so re-renders while loading don't look like new data to the chart. */
 const NO_CANDLES: Candle[] = [];
 
-/** Keeps `?symbol=&tf=` in the URL without a server round trip (PLAN.md §5.5). */
-function syncUrl(symbol: string, tf: Timeframe) {
+/**
+ * Keep `?symbol=&tf=` in the URL without a server round trip, and remember the
+ * view in a cookie so a bare `/` reopens it, server-rendered without a flash (PLAN.md §5.5).
+ */
+function persistView(symbol: string, tf: Timeframe) {
   const url = new URL(window.location.href);
   url.searchParams.set("symbol", symbol);
   url.searchParams.set("tf", tf);
   window.history.replaceState(null, "", url);
+  document.cookie = `${LAST_VIEW_COOKIE}=${serializeLastView(symbol, tf)}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
 }
 
 export function ChartShell({ initialSymbol, initialTf, symbols, groups, providerName }: Props) {
   const [symbol, setSymbol] = useState(initialSymbol);
   const [tf, setTf] = useState<Timeframe>(initialTf);
-  const { status, candles, error, key, reload } = useCandles(symbol, tf);
+  const { status, candles, error, key, reload, loadOlder, loadingOlder } = useCandles(symbol, tf);
   const chartRef = useRef<LiveChartApi>(null);
   const shownCandles = key === `${symbol}|${tf}` ? candles : NO_CANDLES;
   const live = useLiveBar(symbol, tf, shownCandles, key, chartRef);
+  const [hovered, setHovered] = useState<Candle | null>(null);
 
   const changeSymbol = useCallback(
     (s: string) => {
       setSymbol(s);
-      syncUrl(s, tf);
+      setHovered(null);
+      persistView(s, tf);
     },
     [tf],
   );
   const changeTf = useCallback(
     (t: Timeframe) => {
       setTf(t);
-      syncUrl(symbol, t);
+      setHovered(null);
+      persistView(symbol, t);
     },
     [symbol],
   );
 
-  const first = shownCandles[0];
-  const lastPrice = live.livePrice?.price ?? shownCandles.at(-1)?.close;
-  const change = first && lastPrice !== undefined ? formatChange(first.open, lastPrice) : null;
-  const up = first && lastPrice !== undefined ? lastPrice >= first.open : true;
+  const lastCandle = shownCandles.at(-1);
+  const lastPrice = live.livePrice?.price ?? lastCandle?.close;
+  const open = lastCandle ? sessionOpen(shownCandles, live.livePrice?.time ?? lastCandle.time) : null;
+  const change = open && lastPrice !== undefined ? formatChange(open.open, lastPrice) : null;
+  const up = open && lastPrice !== undefined ? lastPrice >= open.open : true;
+  // Live bar if it's at least as new as the history; otherwise the last historical bar.
+  const currentBar = live.liveBar && (!lastCandle || live.liveBar.time >= lastCandle.time) ? live.liveBar : (lastCandle ?? null);
 
   return (
     <div className="shell">
@@ -66,7 +79,11 @@ export function ChartShell({ initialSymbol, initialTf, symbols, groups, provider
         {lastPrice !== undefined && (
           <div className="last-price" data-testid="last-price">
             <span className="price">{formatPrice(lastPrice)}</span>
-            {change && <span className={up ? "change up" : "change down"}>{change}</span>}
+            {change && (
+              <span className={up ? "change up" : "change down"} title="Change since the session open (first bar of the UTC day)">
+                {change} <span className="change-label">today</span>
+              </span>
+            )}
           </div>
         )}
         <div className="spacer" />
@@ -79,21 +96,30 @@ export function ChartShell({ initialSymbol, initialTf, symbols, groups, provider
       </header>
 
       <main className="chart-area">
-        <CandleChart ref={chartRef} candles={shownCandles} seriesKey={key} />
+        <CandleChart ref={chartRef} candles={shownCandles} seriesKey={key} onReachStart={loadOlder} onHover={setHovered} />
+        <OhlcLegend bar={hovered ?? currentBar} reference={lastPrice} hovering={hovered !== null} />
+        {loadingOlder && (
+          <div className="older-loading" role="status">
+            <div className="spinner small" aria-hidden />
+            Loading older bars…
+          </div>
+        )}
         {status === "loading" && (
           <div className="overlay" role="status">
             <div className="spinner" aria-hidden />
             Loading {symbol} {tf}…
           </div>
         )}
-        {status === "ready" && candles.length === 0 && (
+        {status === "ready" && shownCandles.length === 0 && (
           <div className="overlay" role="status">
             No data for {symbol} on {tf}.
           </div>
         )}
         {status === "error" && (
           <div className="overlay error" role="alert">
-            <p>Couldn&apos;t load {symbol}: {error}</p>
+            <p>
+              Couldn&apos;t load {symbol}: {error}
+            </p>
             <button type="button" onClick={reload}>
               Retry
             </button>
