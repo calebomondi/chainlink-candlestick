@@ -243,6 +243,24 @@ Phases 1–5 can be finished entirely on the mock provider, and once credentials
 8. **Market hours:** equities and forex feeds have gaps on weekends and outside market hours. Confirm that the API leaves those buckets out rather than returning flat candles. (LWC handles either, but the aggregator shouldn't invent bars during closed hours.)
 9. **Live ticks vs. candles:** does the stream price match what the candle close is built from (mid vs. benchmark price)?
 
+### Answers (mainnet, `npm run check:chainlink`, 2026-11-26)
+
+Portal credentials are **mainnet** credentials. Testnet `/authorize` returns 404 `user not found` for them.
+
+| # | Answer | Effect on the code |
+|---|---|---|
+| 1 | Newline-delimited JSON. Every chunk ended in `\n`; 11 of 26 chunks held several objects; none were partial. | `NdjsonParser` already handles this. |
+| 2 | `t` is the bar's open time (bars sit exactly on the grid). | As assumed. |
+| 3 | Aligned to the Unix epoch grid for all four timeframes. 4H bars open at 00/04/08/12/16/20 UTC. | `floor(t / tfSec) * tfSec` is correct. No anchoring needed. |
+| 4 | All groups use 1e18 (ETHUSD 1689.85, EURUSD 1.097285, ORCLUSD 103.95). | One `PRICE_SCALE` is correct. |
+| 5 | `limit` and `limit + 1s` both return 200; `limit × 1.1` returns 400 `Invalid resolution`. | The 98% chunking margin is safe. |
+| 6 | Always newest-first. | `normalize` sorts ascending; as assumed. |
+| 7 | JWT lasts 24h (86401s). 15 parallel requests all returned 200; no rate-limit headers. | 60s-early refresh is fine. Concurrency 2 is conservative. |
+| 8 | **Closed hours are returned as flat bars (o=h=l=c), not left out.** EURUSD: 48 flat 1h bars in 7 days, all at the weekend. ORCLUSD: 111 flat bars in 7 days (weekend, overnight and the 26 Nov US holiday). The stream also keeps ticking the unchanged price while the market is closed. | Live bars match history, because flat ticks build flat bars. Equity charts show long flat stretches. Hiding them is a UI choice, not a correctness fix. |
+| 9 | Tick vs latest 5m close: ETHUSD −0.15%, EURUSD −0.014%, ORCLUSD 0%. The bar compared is the newest, still-updating one, so the gap is mostly price movement within the bar. | Not conclusive. The ~70s reconciliation refetch already overwrites built bars with official values. |
+
+Stream: about 1.65 ticks/s across 3 symbols, heartbeat about every 4.7s (watchdog is 15s).
+
 ## 10. Risks and mitigations
 | Risk | Mitigation |
 |---|---|

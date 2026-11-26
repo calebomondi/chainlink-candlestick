@@ -57,7 +57,14 @@ async function main() {
   const authBody = (await authRes.json().catch(() => null)) as Record<string, unknown> | null;
   finding("authorize status", authRes.status);
   if (!authRes.ok) {
-    console.log("\nAuthorization failed. Check CHAINLINK_USER_ID (Data Streams Username) and CHAINLINK_API_KEY (Candlestick API key).");
+    // errmsg echoes the user id at most, never the API key.
+    if (typeof authBody?.errmsg === "string") finding("upstream error", authBody.errmsg);
+    const hint: Record<number, string> = {
+      400: "CHAINLINK_USER_ID is malformed. It must be the Data Streams Username (a UUID).",
+      401: "The user exists but the key was rejected. Check CHAINLINK_API_KEY is the Candlestick API key, not the HMAC Secret.",
+      404: `This user doesn't exist on ${config.baseUrl}. Testnet and mainnet credentials are separate. Try the other CHAINLINK_API_BASE.`,
+    };
+    console.log(`\nAuthorization failed. ${hint[authRes.status] ?? "Check CHAINLINK_USER_ID (Data Streams Username) and CHAINLINK_API_KEY (Candlestick API key)."}`);
     process.exit(1);
   }
   const data = (authBody?.d ?? authBody) as Record<string, unknown>;

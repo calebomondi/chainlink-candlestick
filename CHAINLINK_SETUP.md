@@ -22,10 +22,11 @@ Checked against the docs on 2026-11-27.
 
 Changing networks needs **no code changes**. Only the variables in `.env.local` change.
 
-> **Not covered by the docs:** the sign-up guide describes one self-service flow and
-> doesn't say whether the key it creates is for testnet, mainnet or both. Step 4 below
-> shows how to find out from the API check. If the portal doesn't give you testnet access,
-> ask Chainlink for it (see [Getting testnet access](#getting-testnet-access-if-the-portal-key-is-mainnet-only)).
+> **Tested 2026-11-26:** a key made in the self-service portal is a **mainnet** key.
+> Against testnet, `/authorize` returns **404 `user not found`**, and against mainnet it works.
+> The Chainlink docs don't mention this. For testnet you need separate credentials from
+> Chainlink (see [Getting testnet access](#getting-testnet-access-if-the-portal-key-is-mainnet-only)).
+> Otherwise, go straight to [Step 7](#step-7-switch-the-app-to-mainnet) and use the mainnet address.
 
 ---
 
@@ -93,6 +94,8 @@ How to read the result:
 |---|---|---|
 | Login works, symbols are listed, history and ticks arrive | You have testnet access | Go to [Step 5](#step-5-run-the-app-on-testnet) |
 | Login works but no symbols, empty history or no ticks | The key is valid but has no feeds on this network | Subscribe to a feed (Step 6), or the key may be mainnet-only. Try the mainnet address |
+| `authorize status 404` / `user not found for id …` | Your username isn't registered on this network. A portal key that gets 404 on testnet is a mainnet key | Switch to the mainnet address ([Step 7](#step-7-switch-the-app-to-mainnet)) and run the check again, or ask Chainlink for testnet keys (below) |
+| `authorize status 400` / `invalid user id` | `CHAINLINK_USER_ID` isn't a UUID | Copy the **Data Streams Username** exactly as shown in the portal |
 | `Authorization failed` (401) | The key doesn't work on testnet, or the wrong password is in the API key variable | Check the API key isn't the HMAC Secret. Then try the mainnet address. If that works, the key is mainnet-only |
 
 Keep the output. It answers the open questions in [PLAN.md §9](./PLAN.md): stream
