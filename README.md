@@ -25,6 +25,8 @@ npm run dev                  # http://localhost:3000
 
 ## Getting Chainlink credentials
 
+Full testnet → mainnet walkthrough: [CHAINLINK_SETUP.md](./CHAINLINK_SETUP.md).
+
 Chainlink runs a self-service portal ([docs](https://docs.chain.link/data-streams/sign-up)):
 
 1. Sign in or create an account at [app.chain.link](https://app.chain.link/).
