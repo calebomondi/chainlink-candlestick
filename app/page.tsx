@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { ChartShell } from "@/components/ChartShell";
 import { getProvider, providerNameFromEnv } from "@/lib/providers";
@@ -24,6 +25,8 @@ export default function Home({ searchParams }: PageProps<"/">) {
 
 async function ChartPage({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const params = await searchParams;
+  // The catalog comes from an in-memory, time-based cache, so this must run per request.
+  await connection();
   let catalog;
   try {
     catalog = await getCatalog(getProvider());

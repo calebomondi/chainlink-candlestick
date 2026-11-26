@@ -288,3 +288,47 @@ button {
   height: 100dvh;
   color: var(--fg-dim);
 }
+
+/* Live status */
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+
+.status .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-dim);
+}
+
+.status-live .dot {
+  background: var(--up);
+  box-shadow: 0 0 0 0 rgb(38 166 154 / 0.6);
+  animation: pulse 2s infinite;
+}
+
+.status-reconnecting .dot,
+.status-stale .dot {
+  background: var(--warn);
+}
+
+@keyframes pulse {
+  70% {
+    box-shadow: 0 0 0 6px rgb(38 166 154 / 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgb(38 166 154 / 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-live .dot,
+  .spinner {
+    animation: none;
+  }
+}

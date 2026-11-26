@@ -1,7 +1,8 @@
 "use client";
 
 import { CandlestickSeries, ColorType, createChart, CrosshairMode, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
-import { useEffect, useRef } from "react";
+import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import type { LiveChartApi } from "@/hooks/useLiveBar";
 import { formatCrosshairTime, formatTickMark } from "@/lib/chart-time";
 import { priceFormatFor } from "@/lib/format";
 import type { Candle } from "@/lib/providers/types";
@@ -19,6 +20,8 @@ interface Props {
   candles: Candle[];
   /** Identifies the series (`symbol|tf`). A new key resets zoom and scroll to the latest bars. */
   seriesKey: string;
+  /** Imperative handle for live updates. */
+  ref?: Ref<LiveChartApi>;
 }
 
 function toChartData(candles: Candle[]) {
@@ -26,12 +29,29 @@ function toChartData(candles: Candle[]) {
 }
 
 /** Owns one Lightweight Charts instance for its lifetime (PLAN.md §5.1). */
-export function CandleChart({ candles, seriesKey }: Props) {
+export function CandleChart({ candles, seriesKey, ref }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const shownKey = useRef<string | null>(null);
   const precision = useRef<number | null>(null);
+  /** Time of the newest bar on the chart; null while the chart has no data. */
+  const lastTime = useRef<number | null>(null);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      update(bar: Candle) {
+        const series = seriesRef.current;
+        // LWC throws when updating a bar older than the last one, and a lone bar
+        // on an empty chart (still loading) would be misleading.
+        if (!series || lastTime.current === null || bar.time < lastTime.current) return;
+        series.update({ ...bar, time: bar.time as UTCTimestamp });
+        lastTime.current = bar.time;
+      },
+    }),
+    [],
+  );
 
   // Create the chart once.
   useEffect(() => {
@@ -70,6 +90,7 @@ export function CandleChart({ candles, seriesKey }: Props) {
       chartRef.current = null;
       seriesRef.current = null;
       shownKey.current = null;
+      lastTime.current = null;
     };
   }, []);
 
@@ -89,6 +110,7 @@ export function CandleChart({ candles, seriesKey }: Props) {
     }
 
     series.setData(toChartData(candles));
+    lastTime.current = last ? last.time : null;
     if (shownKey.current !== seriesKey && candles.length > 0) {
       shownKey.current = seriesKey;
       chart.timeScale().resetTimeScale();
