@@ -1,13 +1,15 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useCandles } from "@/hooks/useCandles";
 import { useLiveBar, type LiveChartApi } from "@/hooks/useLiveBar";
+import { useTwap } from "@/hooks/useTwap";
 import { formatChange, formatPrice } from "@/lib/format";
 import { LAST_VIEW_COOKIE, serializeLastView } from "@/lib/last-view";
 import type { Candle, SymbolInfo } from "@/lib/providers/types";
 import { sessionOpen } from "@/lib/session";
 import type { Timeframe } from "@/lib/timeframes";
+import { DEFAULT_TWAP_MODE, twapTitle, type TwapConfig, type TwapMode } from "@/lib/twap";
 import { CandleChart } from "./CandleChart";
 import { OhlcLegend } from "./OhlcLegend";
 import { StatusDot } from "./StatusDot";
@@ -44,7 +46,9 @@ export function ChartShell({ initialSymbol, initialTf, symbols, groups, provider
   const chartRef = useRef<LiveChartApi>(null);
   const shownCandles = key === `${symbol}|${tf}` ? candles : NO_CANDLES;
   const live = useLiveBar(symbol, tf, shownCandles, key, chartRef);
-  const [hovered, setHovered] = useState<Candle | null>(null);
+  const [hovered, setHovered] = useState<{ bar: Candle; twap: number | null } | null>(null);
+  const onHover = useCallback((bar: Candle | null, twap: number | null) => setHovered(bar ? { bar, twap } : null), []);
+  const [twapMode] = useState<TwapMode>(DEFAULT_TWAP_MODE);
 
   const changeSymbol = useCallback(
     (s: string) => {
@@ -71,6 +75,15 @@ export function ChartShell({ initialSymbol, initialTf, symbols, groups, provider
   // Live bar if it's at least as new as the history; otherwise the last historical bar.
   const currentBar = live.liveBar && (!lastCandle || live.liveBar.time >= lastCandle.time) ? live.liveBar : (lastCandle ?? null);
 
+  // Closed-market flat bars only skew the average for markets that close (TWAP_PLAN.md §1.2).
+  const group = symbols.find((s) => s.symbol === symbol)?.group;
+  const twapCfg = useMemo<TwapConfig | null>(
+    () => (twapMode === "off" ? null : { mode: twapMode, tf, skipClosedBars: group !== "crypto" }),
+    [twapMode, tf, group],
+  );
+  const twap = useTwap(shownCandles, currentBar, twapCfg);
+  const twapLine = twapCfg ? { ...twap, title: twapTitle(twapCfg.mode) } : null;
+
   return (
     <div className="shell">
       <header className="toolbar">
@@ -96,8 +109,8 @@ export function ChartShell({ initialSymbol, initialTf, symbols, groups, provider
       </header>
 
       <main className="chart-area">
-        <CandleChart ref={chartRef} candles={shownCandles} seriesKey={key} onReachStart={loadOlder} onHover={setHovered} />
-        <OhlcLegend bar={hovered ?? currentBar} reference={lastPrice} hovering={hovered !== null} />
+        <CandleChart ref={chartRef} candles={shownCandles} seriesKey={key} onReachStart={loadOlder} onHover={onHover} twap={twapLine} />
+        <OhlcLegend bar={hovered?.bar ?? currentBar} reference={lastPrice} hovering={hovered !== null} />
         {loadingOlder && (
           <div className="older-loading" role="status">
             <div className="spinner small" aria-hidden />

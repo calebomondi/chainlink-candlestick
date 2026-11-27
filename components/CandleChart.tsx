@@ -1,11 +1,23 @@
 "use client";
 
-import { CandlestickSeries, ColorType, createChart, CrosshairMode, type CandlestickData, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
+import {
+  CandlestickSeries,
+  ColorType,
+  createChart,
+  CrosshairMode,
+  LineSeries,
+  type CandlestickData,
+  type IChartApi,
+  type ISeriesApi,
+  type LineData,
+  type UTCTimestamp,
+} from "lightweight-charts";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import type { LiveChartApi } from "@/hooks/useLiveBar";
 import { formatCrosshairTime, formatTickMark } from "@/lib/chart-time";
 import { priceFormatFor } from "@/lib/format";
 import type { Candle } from "@/lib/providers/types";
+import type { TwapPoint } from "@/lib/twap";
 
 export const CHART_COLORS = {
   background: "#0b0e11",
@@ -14,7 +26,16 @@ export const CHART_COLORS = {
   border: "#2a313b",
   up: "#26a69a",
   down: "#ef5350",
+  twap: "#f0b90b",
 } as const;
+
+export interface TwapLine {
+  points: TwapPoint[];
+  /** The forming bar's point, applied with `series.update`. */
+  live: TwapPoint | null;
+  /** Axis label, e.g. "TWAP" or "TWAP 20". */
+  title: string;
+}
 
 interface Props {
   candles: Candle[];
@@ -24,8 +45,10 @@ interface Props {
   ref?: Ref<LiveChartApi>;
   /** Called when the view scrolls within a few bars of the oldest loaded bar. */
   onReachStart?: () => void;
-  /** Bar under the crosshair, or null when the pointer leaves. */
-  onHover?: (bar: Candle | null) => void;
+  /** Bar under the crosshair (and its TWAP, if any), or null when the pointer leaves. */
+  onHover?: (bar: Candle | null, twap: number | null) => void;
+  /** TWAP overlay; null or omitted hides it. */
+  twap?: TwapLine | null;
 }
 
 /** Load older history when fewer than this many bars remain left of the view (PLAN.md §5.4). */
@@ -36,10 +59,13 @@ function toChartData(candles: Candle[]) {
 }
 
 /** Owns one Lightweight Charts instance for its lifetime (PLAN.md §5.1). */
-export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover }: Props) {
+export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover, twap }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const twapSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  /** Time of the newest TWAP point on the chart; null while the line is empty. */
+  const lastTwapTime = useRef<number | null>(null);
   const shownKey = useRef<string | null>(null);
   const precision = useRef<number | null>(null);
   /** Time of the newest bar on the chart; null while the chart has no data. */
@@ -95,21 +121,36 @@ export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover }: 
       wickDownColor: CHART_COLORS.down,
       borderVisible: false,
     });
+    const twapSeries = chart.addSeries(LineSeries, {
+      color: CHART_COLORS.twap,
+      lineWidth: 2,
+      priceLineVisible: false,
+      crosshairMarkerVisible: false,
+      lastValueVisible: true,
+      visible: false,
+    });
     chartRef.current = chart;
     seriesRef.current = series;
+    twapSeriesRef.current = twapSeries;
 
     chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       if (range && firstTime.current !== null && range.from < LOAD_OLDER_THRESHOLD) callbacks.current.onReachStart?.();
     });
     chart.subscribeCrosshairMove((param) => {
       const d = param.time !== undefined ? (param.seriesData.get(series) as CandlestickData<UTCTimestamp> | undefined) : undefined;
-      callbacks.current.onHover?.(d && "open" in d ? { time: d.time, open: d.open, high: d.high, low: d.low, close: d.close } : null);
+      const t = param.time !== undefined ? (param.seriesData.get(twapSeries) as LineData<UTCTimestamp> | undefined) : undefined;
+      callbacks.current.onHover?.(
+        d && "open" in d ? { time: d.time, open: d.open, high: d.high, low: d.low, close: d.close } : null,
+        t && "value" in t ? t.value : null,
+      );
     });
 
     return () => {
       chart.remove();
       chartRef.current = null;
       seriesRef.current = null;
+      twapSeriesRef.current = null;
+      lastTwapTime.current = null;
       shownKey.current = null;
       lastTime.current = null;
       firstTime.current = null;
@@ -128,6 +169,7 @@ export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover }: 
       if (fmt.precision !== precision.current) {
         precision.current = fmt.precision;
         series.applyOptions({ priceFormat: { type: "price", ...fmt } });
+        twapSeriesRef.current?.applyOptions({ priceFormat: { type: "price", ...fmt } });
       }
     }
 
@@ -142,5 +184,35 @@ export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover }: 
     }
   }, [candles, seriesKey]);
 
-  return <div ref={containerRef} className="chart-canvas" data-testid="chart" data-bars={candles.length} />;
+  // TWAP history. Declared after the candle effect, so it runs after it on the same commit.
+  const twapPoints = twap?.points;
+  const twapTitle = twap?.title;
+  useEffect(() => {
+    const line = twapSeriesRef.current;
+    if (!line) return;
+    const points = twapPoints ?? [];
+    line.setData(points.map((p) => ({ time: p.time as UTCTimestamp, value: p.value })));
+    line.applyOptions({ visible: twapPoints !== undefined, title: twapTitle ?? "" });
+    lastTwapTime.current = points.at(-1)?.time ?? null;
+  }, [twapPoints, twapTitle]);
+
+  // TWAP forming point. Same guard as candles: LWC throws on updates older than the last point.
+  const twapLive = twap?.live;
+  useEffect(() => {
+    const line = twapSeriesRef.current;
+    if (!line || !twapLive) return;
+    if (lastTwapTime.current !== null && twapLive.time < lastTwapTime.current) return;
+    line.update({ time: twapLive.time as UTCTimestamp, value: twapLive.value });
+    lastTwapTime.current = twapLive.time;
+  }, [twapLive]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="chart-canvas"
+      data-testid="chart"
+      data-bars={candles.length}
+      data-twap-points={twap ? twap.points.length : 0}
+    />
+  );
 }
