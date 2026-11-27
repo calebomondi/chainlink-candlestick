@@ -9,16 +9,18 @@ import { LAST_VIEW_COOKIE, serializeLastView } from "@/lib/last-view";
 import type { Candle, SymbolInfo } from "@/lib/providers/types";
 import { sessionOpen } from "@/lib/session";
 import type { Timeframe } from "@/lib/timeframes";
-import { DEFAULT_TWAP_MODE, twapTitle, type TwapConfig, type TwapMode } from "@/lib/twap";
+import { serializeTwapMode, twapTitle, type TwapConfig, type TwapMode } from "@/lib/twap";
 import { CandleChart } from "./CandleChart";
 import { OhlcLegend } from "./OhlcLegend";
 import { StatusDot } from "./StatusDot";
 import { SymbolPicker } from "./SymbolPicker";
 import { TimeframeToggle } from "./TimeframeToggle";
+import { TwapToggle } from "./TwapToggle";
 
 interface Props {
   initialSymbol: string;
   initialTf: Timeframe;
+  initialTwap: TwapMode;
   symbols: SymbolInfo[];
   groups: string[];
   providerName: "mock" | "chainlink";
@@ -28,18 +30,19 @@ interface Props {
 const NO_CANDLES: Candle[] = [];
 
 /**
- * Keep `?symbol=&tf=` in the URL without a server round trip, and remember the
+ * Keep `?symbol=&tf=&twap=` in the URL without a server round trip, and remember the
  * view in a cookie so a bare `/` reopens it, server-rendered without a flash (PLAN.md §5.5).
  */
-function persistView(symbol: string, tf: Timeframe) {
+function persistView(symbol: string, tf: Timeframe, twap: TwapMode) {
   const url = new URL(window.location.href);
   url.searchParams.set("symbol", symbol);
   url.searchParams.set("tf", tf);
+  url.searchParams.set("twap", serializeTwapMode(twap));
   window.history.replaceState(null, "", url);
-  document.cookie = `${LAST_VIEW_COOKIE}=${serializeLastView(symbol, tf)}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+  document.cookie = `${LAST_VIEW_COOKIE}=${serializeLastView(symbol, tf, twap)}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
 }
 
-export function ChartShell({ initialSymbol, initialTf, symbols, groups, providerName }: Props) {
+export function ChartShell({ initialSymbol, initialTf, initialTwap, symbols, groups, providerName }: Props) {
   const [symbol, setSymbol] = useState(initialSymbol);
   const [tf, setTf] = useState<Timeframe>(initialTf);
   const { status, candles, error, key, reload, loadOlder, loadingOlder } = useCandles(symbol, tf);
@@ -48,23 +51,30 @@ export function ChartShell({ initialSymbol, initialTf, symbols, groups, provider
   const live = useLiveBar(symbol, tf, shownCandles, key, chartRef);
   const [hovered, setHovered] = useState<{ bar: Candle; twap: number | null } | null>(null);
   const onHover = useCallback((bar: Candle | null, twap: number | null) => setHovered(bar ? { bar, twap } : null), []);
-  const [twapMode] = useState<TwapMode>(DEFAULT_TWAP_MODE);
+  const [twapMode, setTwapMode] = useState<TwapMode>(initialTwap);
 
   const changeSymbol = useCallback(
     (s: string) => {
       setSymbol(s);
       setHovered(null);
-      persistView(s, tf);
+      persistView(s, tf, twapMode);
     },
-    [tf],
+    [tf, twapMode],
   );
   const changeTf = useCallback(
     (t: Timeframe) => {
       setTf(t);
       setHovered(null);
-      persistView(symbol, t);
+      persistView(symbol, t, twapMode);
     },
-    [symbol],
+    [symbol, twapMode],
+  );
+  const changeTwap = useCallback(
+    (m: TwapMode) => {
+      setTwapMode(m);
+      persistView(symbol, tf, m);
+    },
+    [symbol, tf],
   );
 
   const lastCandle = shownCandles.at(-1);
@@ -83,12 +93,15 @@ export function ChartShell({ initialSymbol, initialTf, symbols, groups, provider
   );
   const twap = useTwap(shownCandles, currentBar, twapCfg);
   const twapLine = twapCfg ? { ...twap, title: twapTitle(twapCfg.mode) } : null;
+  // Not hovering: the forming bar's TWAP, if it has one, so the legend matches the live bar.
+  const currentTwap = twapLine && currentBar ? (twap.live?.time === currentBar.time ? twap.live.value : null) : null;
 
   return (
     <div className="shell">
       <header className="toolbar">
         <SymbolPicker symbols={symbols} groups={groups} value={symbol} onChange={changeSymbol} />
         <TimeframeToggle value={tf} onChange={changeTf} />
+        <TwapToggle value={twapMode} onChange={changeTwap} />
         {lastPrice !== undefined && (
           <div className="last-price" data-testid="last-price">
             <span className="price">{formatPrice(lastPrice)}</span>
@@ -110,7 +123,13 @@ export function ChartShell({ initialSymbol, initialTf, symbols, groups, provider
 
       <main className="chart-area">
         <CandleChart ref={chartRef} candles={shownCandles} seriesKey={key} onReachStart={loadOlder} onHover={onHover} twap={twapLine} />
-        <OhlcLegend bar={hovered?.bar ?? currentBar} reference={lastPrice} hovering={hovered !== null} />
+        <OhlcLegend
+          bar={hovered?.bar ?? currentBar}
+          reference={lastPrice}
+          hovering={hovered !== null}
+          twap={hovered ? hovered.twap : currentTwap}
+          twapLabel={twapLine?.title}
+        />
         {loadingOlder && (
           <div className="older-loading" role="status">
             <div className="spinner small" aria-hidden />

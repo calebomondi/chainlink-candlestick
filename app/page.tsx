@@ -6,6 +6,7 @@ import { getProvider, providerNameFromEnv } from "@/lib/providers";
 import { getCatalog } from "@/lib/server/symbols";
 import { LAST_VIEW_COOKIE, parseLastView } from "@/lib/last-view";
 import { DEFAULT_TIMEFRAME, isTimeframe } from "@/lib/timeframes";
+import { DEFAULT_TWAP_MODE, parseTwapMode } from "@/lib/twap";
 
 const PREFERRED_DEFAULTS = ["ETHUSD", "BTCUSD"];
 
@@ -51,11 +52,13 @@ async function ChartPage({ searchParams }: Pick<PageProps<"/">, "searchParams">)
       : (PREFERRED_DEFAULTS.find((s) => known.has(s)) ?? catalog.symbols[0]?.symbol ?? "");
   const tfParam = first(params.tf)?.toLowerCase() ?? lastView?.tf;
   const tf = isTimeframe(tfParam) ? tfParam : DEFAULT_TIMEFRAME;
+  const twap = parseTwapMode(first(params.twap)?.toLowerCase()) ?? lastView?.twap ?? DEFAULT_TWAP_MODE;
 
   return (
     <ChartShell
       initialSymbol={symbol}
       initialTf={tf}
+      initialTwap={twap}
       symbols={catalog.symbols}
       groups={catalog.groups}
       providerName={providerNameFromEnv()}

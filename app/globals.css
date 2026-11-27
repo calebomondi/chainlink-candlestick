@@ -9,6 +9,7 @@
   --up: #26a69a;
   --down: #ef5350;
   --warn: #f5a524;
+  --twap: #f0b90b;
   color-scheme: dark;
 }
 
@@ -387,4 +388,27 @@ button {
 .spinner.small {
   width: 12px;
   height: 12px;
+}
+
+/* TWAP overlay (TWAP_PLAN.md §3.9) */
+
+.twap-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.twap-label {
+  color: var(--twap);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.twap-toggle button.active {
+  color: var(--twap);
+}
+
+.ohlc .twap {
+  color: var(--twap);
 }
