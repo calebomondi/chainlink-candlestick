@@ -5,7 +5,7 @@ updates live and can be switched between a **session TWAP** (the default) and a 
 TWAP**. Volume is always 0 in the Chainlink Candlestick API (PLAN.md §1), so VWAP isn't
 possible and TWAP is the volume-free benchmark to use instead.
 
-Status: planned. Builds on phases 1–6 of [PLAN.md](./PLAN.md).
+Status: **built** (steps 1–6). Builds on phases 1–6 of [PLAN.md](./PLAN.md).
 
 ---
 
