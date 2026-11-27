@@ -92,7 +92,8 @@ export function mockPrice(sym: MockSymbol, t: number): number {
 }
 
 // ---------------------------------------------------------------------------
-// Market hours (PLAN.md §9.8: closed periods produce no bars and no ticks)
+// Market hours. Like the real API (PLAN.md §9.8), closed periods still produce
+// bars and ticks, frozen at the last traded price: flat bars (o=h=l=c).
 
 export function isMarketOpen(group: MockSymbol["group"], t: number): boolean {
   if (group === "crypto") return true;
@@ -110,6 +111,35 @@ export function isMarketOpen(group: MockSymbol["group"], t: number): boolean {
   return day >= 1 && day <= 5 && minutes >= 13 * 60 + 30 && minutes < 20 * 60;
 }
 
+
+/**
+ * The last whole minute at or before `t` when the market was open. Equals `t`
+ * (to the minute) while open. Used to freeze prices during closed hours.
+ */
+export function lastOpenMinute(group: MockSymbol["group"], t: number): number {
+  const minute = Math.floor(t / 60) * 60;
+  if (isMarketOpen(group, minute)) return minute;
+  const dayStart = Math.floor(t / DAY) * DAY;
+  if (group === "forex") {
+    // Only closed Fri 22:00 → Sun 22:00: the last open minute is Friday 21:59.
+    const daysSinceFriday = (new Date(dayStart * 1000).getUTCDay() - 5 + 7) % 7;
+    return dayStart - daysSinceFriday * DAY + 22 * 3600 - 60;
+  }
+  // equities: the most recent weekday 19:59 at or before t.
+  for (let k = 0; k <= 7; k++) {
+    const ds = dayStart - k * DAY;
+    const weekday = new Date(ds * 1000).getUTCDay();
+    const close = ds + 20 * 3600 - 60;
+    if (weekday >= 1 && weekday <= 5 && close <= t) return close;
+  }
+  return minute; // unreachable: some weekday close is always within 7 days
+}
+
+/** Price shown at `t`: live while open, frozen at the last traded price while closed. */
+export function mockQuote(sym: MockSymbol, t: number): number {
+  return isMarketOpen(sym.group, t) ? mockPrice(sym, t) : mockPrice(sym, lastOpenMinute(sym.group, t));
+}
+
 // ---------------------------------------------------------------------------
 // Upstream-shaped data
 
@@ -121,10 +151,10 @@ function findSymbol(symbol: string): MockSymbol {
 
 /**
  * One bar from price samples within [start, end): every `step` seconds plus the
- * last minute before `end`, so the close is always current. Null if the market
- * was closed throughout.
+ * last minute before `end`, so the close is always current. If the market was
+ * closed throughout, a flat bar at the last traded price, as the real API returns.
  */
-function buildBar(sym: MockSymbol, start: number, end: number, step: number): RawCandleRow | null {
+function buildBar(sym: MockSymbol, start: number, end: number, step: number): RawCandleRow {
   let open = NaN;
   let high = -Infinity;
   let low = Infinity;
@@ -140,7 +170,10 @@ function buildBar(sym: MockSymbol, start: number, end: number, step: number): Ra
   };
   for (let t = start; t < lastSample; t += step) sample(t);
   sample(lastSample);
-  if (Number.isNaN(open)) return null;
+  if (Number.isNaN(open)) {
+    const p = mockQuote(sym, end - 1) * PRICE_SCALE;
+    return [start, p, p, p, p, 0];
+  }
   return [start, open * PRICE_SCALE, high * PRICE_SCALE, low * PRICE_SCALE, close * PRICE_SCALE, 0];
 }
 
@@ -166,8 +199,7 @@ export function mockHistoryRows(symbol: string, tf: Timeframe, from: number, to:
   const rows: RawCandleRow[] = [];
   for (let start = first; start <= last; start += cfg.seconds) {
     const end = Math.min(start + cfg.seconds, lastMinute + 1);
-    const row = buildBar(sym, start, end, step);
-    if (row) rows.push(row);
+    rows.push(buildBar(sym, start, end, step));
   }
   return rows.reverse();
 }
@@ -186,7 +218,7 @@ export function mockSymbolInfo(group: string) {
 /** Upstream `/streaming` tick message equivalent. */
 export function mockStreamMessage(symbol: string, t: number) {
   const sym = findSymbol(symbol);
-  return { f: "t", i: sym.symbol, fid: `0x${seedFor(sym.symbol).toString(16).padStart(8, "0")}`, p: mockPrice(sym, t) * PRICE_SCALE, t, s: 1 };
+  return { f: "t", i: sym.symbol, fid: `0x${seedFor(sym.symbol).toString(16).padStart(8, "0")}`, p: mockQuote(sym, t) * PRICE_SCALE, t, s: 1 };
 }
 
 // ---------------------------------------------------------------------------
@@ -229,7 +261,6 @@ export class MockProvider implements PriceProvider {
     const emit = () => {
       const t = Math.floor(this.now() / 1000);
       for (const sym of syms) {
-        if (!isMarketOpen(sym.group, t)) continue;
         const msg = normalizeStreamMessage(mockStreamMessage(sym.symbol, t));
         if (msg?.type === "tick") onTick(msg.tick);
       }

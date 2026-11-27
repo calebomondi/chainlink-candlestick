@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProviderError } from "@/lib/providers/types";
-import { isMarketOpen, MOCK_DATA_START, MOCK_SYMBOLS, mockHistoryRows, mockPrice, MockProvider } from "@/lib/providers/mock";
+import { isMarketOpen, lastOpenMinute, MOCK_DATA_START, MOCK_SYMBOLS, mockHistoryRows, mockPrice, MockProvider } from "@/lib/providers/mock";
 import { TF_CONFIG, TIMEFRAMES } from "@/lib/timeframes";
 import { providerNameFromEnv } from "@/lib/providers";
 
@@ -24,8 +24,9 @@ describe("mock price path", () => {
   });
 });
 
+const at = (iso: string) => Date.parse(iso) / 1000;
+
 describe("market hours", () => {
-  const at = (iso: string) => Date.parse(iso) / 1000;
   it("crypto is always open", () => expect(isMarketOpen("crypto", at("2025-06-14T03:00:00Z"))).toBe(true));
   it("forex closes Friday 22:00 to Sunday 22:00 UTC", () => {
     expect(isMarketOpen("forex", at("2025-06-13T21:59:00Z"))).toBe(true);
@@ -104,12 +105,25 @@ describe("MockProvider", () => {
     expect(m15[3].close).toBe(h1[5].close);
   });
 
-  it("omits bars while the market is closed", async () => {
+  it("returns closed hours as flat bars at the last traded price, like the real API", async () => {
     const sat = Date.UTC(2025, 5, 14, 12) / 1000;
     const p = new MockProvider({ now: () => sat * 1000 });
     const bars = await p.history("EURUSD", "1h", sat - 2 * 86400, sat);
-    const last = bars.at(-1)!;
-    expect(last.time).toBe(Date.UTC(2025, 5, 13, 21) / 1000); // Friday 21:00 bar is the last
+    const friday21 = Date.UTC(2025, 5, 13, 21) / 1000;
+    const lastTraded = bars.find((b) => b.time === friday21)!;
+    const closed = bars.filter((b) => b.time > friday21);
+    expect(bars.at(-1)!.time).toBe(sat); // no gaps: every hour has a bar
+    expect(closed.length).toBe(15); // Fri 22:00 … Sat 12:00 inclusive
+    for (const b of closed) expect(b).toEqual({ time: b.time, open: lastTraded.close, high: lastTraded.close, low: lastTraded.close, close: lastTraded.close });
+  });
+
+  it("lastOpenMinute finds the last traded minute", () => {
+    expect(lastOpenMinute("crypto", at("2025-06-14T03:00:30Z"))).toBe(at("2025-06-14T03:00:00Z"));
+    expect(lastOpenMinute("forex", at("2025-06-14T12:00:00Z"))).toBe(at("2025-06-13T21:59:00Z"));
+    expect(lastOpenMinute("forex", at("2025-06-15T21:59:00Z"))).toBe(at("2025-06-13T21:59:00Z"));
+    expect(lastOpenMinute("equities", at("2025-06-11T13:00:00Z"))).toBe(at("2025-06-10T19:59:00Z")); // before Wed open
+    expect(lastOpenMinute("equities", at("2025-06-11T22:00:00Z"))).toBe(at("2025-06-11T19:59:00Z"));
+    expect(lastOpenMinute("equities", at("2025-06-16T09:00:00Z"))).toBe(at("2025-06-13T19:59:00Z")); // Monday pre-open → Friday
   });
 
   it("has no data before MOCK_DATA_START", async () => {
@@ -140,13 +154,16 @@ describe("MockProvider", () => {
       expect(ticks).toHaveLength(6);
     });
 
-    it("emits no ticks for closed markets", async () => {
+    it("keeps ticking the frozen price while the market is closed", async () => {
       vi.useFakeTimers({ now: Date.UTC(2025, 5, 14, 12) });
-      const ticks: unknown[] = [];
+      const ticks: { price: number }[] = [];
       const stop = new MockProvider().subscribe(["AAPL"], (t) => ticks.push(t), () => {});
       await vi.advanceTimersByTimeAsync(3000);
       stop();
-      expect(ticks).toEqual([]);
+      expect(ticks.length).toBeGreaterThanOrEqual(3);
+      const aapl = MOCK_SYMBOLS.find((s) => s.symbol === "AAPL")!;
+      const frozen = mockPrice(aapl, at("2025-06-13T19:59:00Z"));
+      for (const t of ticks) expect(t.price).toBeCloseTo(frozen, 9);
     });
 
     it("rejects unknown symbols", () => {

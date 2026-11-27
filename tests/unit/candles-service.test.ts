@@ -3,6 +3,7 @@ import { clearCandlesCache, createCandlesService } from "@/lib/server/candles";
 import { TtlLru, cachedLoader } from "@/lib/server/cache";
 import { MockProvider } from "@/lib/providers/mock";
 import { TF_CONFIG } from "@/lib/timeframes";
+import { isClosedBar } from "@/lib/twap";
 
 const NOW = Date.UTC(2025, 5, 11, 15, 7, 30); // Wednesday, all markets open
 const nowSec = NOW / 1000;
@@ -11,6 +12,14 @@ function setup(now = NOW) {
   const provider = new MockProvider({ now: () => now });
   const spy = vi.spyOn(provider, "history");
   return { provider, spy, getCandles: createCandlesService(provider, () => now) };
+}
+
+/** A feed that leaves closed hours out instead of returning flat bars, to exercise empty windows. */
+function setupOmittingClosed(now: number) {
+  const provider = new MockProvider({ now: () => now });
+  const history = provider.history.bind(provider);
+  vi.spyOn(provider, "history").mockImplementation(async (...args) => (await history(...args)).filter((c) => !isClosedBar(c)));
+  return { getCandles: createCandlesService(provider, () => now) };
 }
 
 beforeEach(() => clearCandlesCache());
@@ -45,8 +54,8 @@ describe("candles service", () => {
   });
 
   it("doesn't treat a short empty window (market closed) as the end of data", async () => {
-    const monday = Date.UTC(2025, 5, 16, 6) ; // Monday 06:00 UTC, equities closed since Friday
-    const { getCandles } = setup(monday);
+    const monday = Date.UTC(2025, 5, 16, 6); // Monday 06:00 UTC, equities closed since Friday
+    const { getCandles } = setupOmittingClosed(monday);
     const to = monday / 1000;
     const r = await getCandles({ symbol: "AAPL", tf: "5m", from: to - 86400, to, isDefaultRange: false });
     expect(r).toEqual({ candles: [], hasMore: true });
@@ -54,7 +63,7 @@ describe("candles service", () => {
 
   it("looks back a window when the default range is empty", async () => {
     const monday = Date.UTC(2025, 5, 16, 6);
-    const { getCandles } = setup(monday);
+    const { getCandles } = setupOmittingClosed(monday);
     const to = monday / 1000;
     const r = await getCandles({ symbol: "AAPL", tf: "5m", from: to - TF_CONFIG["5m"].initialLoad, to, isDefaultRange: true });
     expect(r.candles.length).toBeGreaterThan(0);

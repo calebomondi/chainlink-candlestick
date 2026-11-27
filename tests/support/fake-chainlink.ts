@@ -8,7 +8,7 @@
  * dropping or stalling streams, and counters for assertions.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { MOCK_GROUPS, MOCK_SYMBOLS, mockHistoryRows, mockStreamMessage, isMarketOpen } from "@/lib/providers/mock";
+import { MOCK_GROUPS, MOCK_SYMBOLS, mockHistoryRows, mockStreamMessage } from "@/lib/providers/mock";
 import { ProviderError } from "@/lib/providers/types";
 import { isTimeframe } from "@/lib/timeframes";
 
@@ -183,10 +183,7 @@ export class FakeChainlink {
 
     const ticker = setInterval(() => {
       const t = Math.floor(Date.now() / 1000);
-      for (const s of symbols) {
-        const sym = MOCK_SYMBOLS.find((m) => m.symbol === s)!;
-        if (isMarketOpen(sym.group, t)) write(mockStreamMessage(s, t));
-      }
+      for (const s of symbols) write(mockStreamMessage(s, t));
     }, this.tickMs);
     const heartbeat = setInterval(() => write({ heartbeat: Math.floor(Date.now() / 1000) }), this.heartbeatMs);
     write({ heartbeat: Math.floor(Date.now() / 1000) });
