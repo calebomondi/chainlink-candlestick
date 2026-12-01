@@ -5,17 +5,15 @@ import {
   ColorType,
   createChart,
   CrosshairMode,
-  LineSeries,
   type CandlestickData,
   type IChartApi,
   type ISeriesApi,
-  type LineData,
   type UTCTimestamp,
 } from "lightweight-charts";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import type { LiveChartApi } from "@/hooks/useLiveBar";
 import { formatCrosshairTime, formatTickMark } from "@/lib/chart-time";
-import { priceFormatFor } from "@/lib/format";
+import { priceFormatFor, type PriceFormat } from "@/lib/format";
 import type { Candle } from "@/lib/providers/types";
 import type { TwapCandle } from "@/lib/twap";
 
@@ -26,12 +24,18 @@ export const CHART_COLORS = {
   border: "#2a313b",
   up: "#26a69a",
   down: "#ef5350",
-  twap: "#f0b90b",
+  /** TWAP candles: amber, so they can't be mistaken for price candles (TWAP_CANDLES_PLAN.md §2.2). */
+  twapUp: "#f0b90b",
+  twapDown: "#8a6d1f",
 } as const;
 
-export interface TwapLine {
-  points: TwapCandle[];
-  /** The forming bar's point, applied with `series.update`. */
+/** The TWAP pane's share of the chart height (price : TWAP). */
+const PANE_STRETCH = { price: 3, twap: 1 } as const;
+const TWAP_PANE = 1;
+
+export interface TwapSeries {
+  candles: TwapCandle[];
+  /** The forming bar's TWAP candle, applied with `series.update`. */
   live: TwapCandle | null;
   /** Axis label, e.g. "TWAP" or "TWAP 20". */
   title: string;
@@ -45,10 +49,10 @@ interface Props {
   ref?: Ref<LiveChartApi>;
   /** Called when the view scrolls within a few bars of the oldest loaded bar. */
   onReachStart?: () => void;
-  /** Bar under the crosshair (and its TWAP, if any), or null when the pointer leaves. */
-  onHover?: (bar: Candle | null, twap: number | null) => void;
-  /** TWAP overlay; null or omitted hides it. */
-  twap?: TwapLine | null;
+  /** Bar under the crosshair (and its TWAP candle, if any), or null when the pointer leaves. */
+  onHover?: (bar: Candle | null, twap: TwapCandle | null) => void;
+  /** TWAP candles, drawn in a pane below the price; null or omitted removes the pane. */
+  twap?: TwapSeries | null;
 }
 
 /** Load older history when fewer than this many bars remain left of the view (PLAN.md §5.4). */
@@ -63,11 +67,13 @@ export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover, tw
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
-  const twapSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
-  /** Time of the newest TWAP point on the chart; null while the line is empty. */
+  /** Exists only while TWAP is on: removing it removes its pane. */
+  const twapSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  /** Time of the newest TWAP candle on the chart; null while there are none. */
   const lastTwapTime = useRef<number | null>(null);
   const shownKey = useRef<string | null>(null);
-  const precision = useRef<number | null>(null);
+  /** Price format applied to both series, from the newest price's magnitude. */
+  const priceFormat = useRef<PriceFormat | null>(null);
   /** Time of the newest bar on the chart; null while the chart has no data. */
   const lastTime = useRef<number | null>(null);
   const firstTime = useRef<number | null>(null);
@@ -101,6 +107,8 @@ export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover, tw
         textColor: CHART_COLORS.text,
         // TradingView attribution stays on (license requirement, PLAN.md §5.1).
         attributionLogo: true,
+        // Divider between the price and TWAP panes; dragging it resizes them.
+        panes: { separatorColor: CHART_COLORS.border, separatorHoverColor: "rgba(199, 204, 209, 0.25)", enableResize: true },
       },
       grid: { vertLines: { color: CHART_COLORS.grid }, horzLines: { color: CHART_COLORS.grid } },
       rightPriceScale: { borderColor: CHART_COLORS.border },
@@ -121,27 +129,20 @@ export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover, tw
       wickDownColor: CHART_COLORS.down,
       borderVisible: false,
     });
-    const twapSeries = chart.addSeries(LineSeries, {
-      color: CHART_COLORS.twap,
-      lineWidth: 2,
-      priceLineVisible: false,
-      crosshairMarkerVisible: false,
-      lastValueVisible: true,
-      visible: false,
-    });
     chartRef.current = chart;
     seriesRef.current = series;
-    twapSeriesRef.current = twapSeries;
+    el.dataset.panes = String(chart.panes().length);
 
     chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       if (range && firstTime.current !== null && range.from < LOAD_OLDER_THRESHOLD) callbacks.current.onReachStart?.();
     });
     chart.subscribeCrosshairMove((param) => {
       const d = param.time !== undefined ? (param.seriesData.get(series) as CandlestickData<UTCTimestamp> | undefined) : undefined;
-      const t = param.time !== undefined ? (param.seriesData.get(twapSeries) as LineData<UTCTimestamp> | undefined) : undefined;
+      const twapSeries = twapSeriesRef.current;
+      const t = param.time !== undefined && twapSeries ? (param.seriesData.get(twapSeries) as CandlestickData<UTCTimestamp> | undefined) : undefined;
       callbacks.current.onHover?.(
         d && "open" in d ? { time: d.time, open: d.open, high: d.high, low: d.low, close: d.close } : null,
-        t && "value" in t ? t.value : null,
+        t && "open" in t ? { time: t.time, open: t.open, high: t.high, low: t.low, close: t.close } : null,
       );
     });
 
@@ -166,8 +167,8 @@ export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover, tw
     const last = candles.at(-1);
     if (last) {
       const fmt = priceFormatFor(last.close);
-      if (fmt.precision !== precision.current) {
-        precision.current = fmt.precision;
+      if (fmt.precision !== priceFormat.current?.precision) {
+        priceFormat.current = fmt;
         series.applyOptions({ priceFormat: { type: "price", ...fmt } });
         twapSeriesRef.current?.applyOptions({ priceFormat: { type: "price", ...fmt } });
       }
@@ -184,25 +185,59 @@ export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover, tw
     }
   }, [candles, seriesKey]);
 
-  // TWAP history. Declared after the candle effect, so it runs after it on the same commit.
-  const twapPoints = twap?.points;
+  // Add the TWAP pane when TWAP turns on; remove it when it turns off. LWC drops a pane
+  // once its last series is removed. Symbol/timeframe changes only reach the data effect.
+  const twapOn = twap != null;
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    if (twapOn && !twapSeriesRef.current) {
+      const s = chart.addSeries(
+        CandlestickSeries,
+        {
+          upColor: CHART_COLORS.twapUp,
+          downColor: CHART_COLORS.twapDown,
+          wickUpColor: CHART_COLORS.twapUp,
+          wickDownColor: CHART_COLORS.twapDown,
+          borderVisible: false,
+          priceLineVisible: false,
+          lastValueVisible: true,
+        },
+        TWAP_PANE,
+      );
+      if (priceFormat.current) s.applyOptions({ priceFormat: { type: "price", ...priceFormat.current } });
+      const panes = chart.panes();
+      panes[0]?.setStretchFactor(PANE_STRETCH.price);
+      panes[TWAP_PANE]?.setStretchFactor(PANE_STRETCH.twap);
+      twapSeriesRef.current = s;
+    } else if (!twapOn && twapSeriesRef.current) {
+      chart.removeSeries(twapSeriesRef.current);
+      twapSeriesRef.current = null;
+      lastTwapTime.current = null;
+    }
+    containerRef.current!.dataset.panes = String(chart.panes().length);
+  }, [twapOn]);
+
+  // TWAP history. Declared after the effects above, so on the same commit it runs after
+  // the price data is set and after the pane exists.
+  const twapCandles = twap?.candles;
   const twapTitle = twap?.title;
   useEffect(() => {
-    const line = twapSeriesRef.current;
-    if (!line) return;
-    const points = twapPoints ?? [];
-    line.setData(points.map((p) => ({ time: p.time as UTCTimestamp, value: p.close })));
-    line.applyOptions({ visible: twapPoints !== undefined, title: twapTitle ?? "" });
-    lastTwapTime.current = points.at(-1)?.time ?? null;
-  }, [twapPoints, twapTitle]);
+    const s = twapSeriesRef.current;
+    if (!s) return;
+    const data = twapCandles ?? [];
+    s.setData(data.map((c) => ({ ...c, time: c.time as UTCTimestamp })));
+    s.applyOptions({ title: twapTitle ?? "" });
+    lastTwapTime.current = data.at(-1)?.time ?? null;
+  }, [twapCandles, twapTitle, twapOn]);
 
-  // TWAP forming point. Same guard as candles: LWC throws on updates older than the last point.
+  // The forming TWAP candle. Same guard as price candles: LWC throws on updates older than the last bar.
   const twapLive = twap?.live;
   useEffect(() => {
-    const line = twapSeriesRef.current;
-    if (!line || !twapLive) return;
+    const s = twapSeriesRef.current;
+    if (!s || !twapLive) return;
     if (lastTwapTime.current !== null && twapLive.time < lastTwapTime.current) return;
-    line.update({ time: twapLive.time as UTCTimestamp, value: twapLive.close });
+    s.update({ ...twapLive, time: twapLive.time as UTCTimestamp });
     lastTwapTime.current = twapLive.time;
   }, [twapLive]);
 
@@ -212,7 +247,7 @@ export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover, tw
       className="chart-canvas"
       data-testid="chart"
       data-bars={candles.length}
-      data-twap-points={twap ? twap.points.length : 0}
+      data-twap-points={twap ? twap.candles.length : 0}
     />
   );
 }

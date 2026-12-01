@@ -9,7 +9,7 @@ import { LAST_VIEW_COOKIE, serializeLastView } from "@/lib/last-view";
 import type { Candle, SymbolInfo } from "@/lib/providers/types";
 import { sessionOpen } from "@/lib/session";
 import type { Timeframe } from "@/lib/timeframes";
-import { serializeTwapMode, twapTitle, type TwapConfig, type TwapMode } from "@/lib/twap";
+import { serializeTwapMode, twapTitle, type TwapCandle, type TwapConfig, type TwapMode } from "@/lib/twap";
 import { CandleChart } from "./CandleChart";
 import { OhlcLegend } from "./OhlcLegend";
 import { StatusDot } from "./StatusDot";
@@ -49,8 +49,8 @@ export function ChartShell({ initialSymbol, initialTf, initialTwap, symbols, gro
   const chartRef = useRef<LiveChartApi>(null);
   const shownCandles = key === `${symbol}|${tf}` ? candles : NO_CANDLES;
   const live = useLiveBar(symbol, tf, shownCandles, key, chartRef);
-  const [hovered, setHovered] = useState<{ bar: Candle; twap: number | null } | null>(null);
-  const onHover = useCallback((bar: Candle | null, twap: number | null) => setHovered(bar ? { bar, twap } : null), []);
+  const [hovered, setHovered] = useState<{ bar: Candle; twap: TwapCandle | null } | null>(null);
+  const onHover = useCallback((bar: Candle | null, twap: TwapCandle | null) => setHovered(bar ? { bar, twap } : null), []);
   const [twapMode, setTwapMode] = useState<TwapMode>(initialTwap);
 
   const changeSymbol = useCallback(
@@ -92,9 +92,9 @@ export function ChartShell({ initialSymbol, initialTf, initialTwap, symbols, gro
     [twapMode, tf, group],
   );
   const twap = useTwap(shownCandles, currentBar, twapCfg);
-  const twapLine = twapCfg ? { ...twap, title: twapTitle(twapCfg.mode) } : null;
+  const twapSeries = twapCfg ? { ...twap, title: twapTitle(twapCfg.mode) } : null;
   // Not hovering: the forming bar's TWAP, if it has one, so the legend matches the live bar.
-  const currentTwap = twapLine && currentBar ? (twap.live?.time === currentBar.time ? twap.live.close : null) : null;
+  const currentTwap = twapSeries && currentBar && twap.live?.time === currentBar.time ? twap.live : null;
 
   return (
     <div className="shell">
@@ -122,13 +122,13 @@ export function ChartShell({ initialSymbol, initialTf, initialTwap, symbols, gro
       </header>
 
       <main className="chart-area">
-        <CandleChart ref={chartRef} candles={shownCandles} seriesKey={key} onReachStart={loadOlder} onHover={onHover} twap={twapLine} />
+        <CandleChart ref={chartRef} candles={shownCandles} seriesKey={key} onReachStart={loadOlder} onHover={onHover} twap={twapSeries} />
         <OhlcLegend
           bar={hovered?.bar ?? currentBar}
           reference={lastPrice}
           hovering={hovered !== null}
-          twap={hovered ? hovered.twap : currentTwap}
-          twapLabel={twapLine?.title}
+          twap={(hovered ? hovered.twap : currentTwap)?.close ?? null}
+          twapLabel={twapSeries?.title}
         />
         {loadingOlder && (
           <div className="older-loading" role="status">
