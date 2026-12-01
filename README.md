@@ -10,8 +10,10 @@ See [PLAN.md](./PLAN.md) for the design and build phases.
 - Live updates: one shared upstream stream on the server, SSE to the browser, ticks
   aggregated into the current bar; official bars re-fetched ~70s after each close
 - Scroll left to load older history; OHLC readout on hover; change since the session open
-- TWAP overlay (session or rolling 20/50 bars) with live updates and the close's distance from it
-  in the legend; closed-market bars are skipped for forex and equities. See [TWAP_PLAN.md](./TWAP_PLAN.md)
+- TWAP (session or rolling 20/50 bars) drawn as candles in a resizable pane below the price chart,
+  updating live; the legend shows the TWAP candle and the close's distance from it. Closed-market
+  bars are skipped for forex and equities. See [TWAP_PLAN.md](./TWAP_PLAN.md) and
+  [TWAP_CANDLES_PLAN.md](./TWAP_CANDLES_PLAN.md)
 - Shareable `?symbol=&tf=&twap=` URLs; the last view is remembered (cookie)
 - `PRICE_PROVIDER=mock` runs everything on a deterministic simulated feed (no credentials)
 

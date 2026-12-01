@@ -7,6 +7,10 @@ possible and TWAP is the volume-free benchmark to use instead.
 
 Status: **built** (steps 1–6). Builds on phases 1–6 of [PLAN.md](./PLAN.md).
 
+> **Superseded display:** the TWAP is now drawn as candles in its own pane, not a line on the
+> price chart. See [TWAP_CANDLES_PLAN.md](./TWAP_CANDLES_PLAN.md). The definitions, modes and
+> rules below still apply; each candle's close is the line value described here.
+
 ---
 
 ## 1. Definitions

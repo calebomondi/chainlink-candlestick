@@ -3,7 +3,7 @@
 Goal: draw the TWAP as **candlesticks in their own pane below the price chart**, replacing
 the continuous amber line. Each candle shows **how the TWAP itself moved during that bar**.
 
-Status: planned. Builds on the TWAP overlay ([TWAP_PLAN.md](./TWAP_PLAN.md)). Modes
+Status: **built** (steps 1–5). Builds on the TWAP overlay ([TWAP_PLAN.md](./TWAP_PLAN.md)). Modes
 (Off / Session / 20 / 50), session anchors, closed-bar skipping, partial-session rules and
 persistence all stay the same. Only the **shape of each point** and **where it's drawn** change.
 
@@ -193,7 +193,8 @@ server and the API.
 2. Keep a **thin TWAP line on the price pane** as well, so the distance from price is still
    visible at a glance? [No, candles only, as asked]
 3. A small **legend inside the TWAP pane** instead of the main legend? [No]
-4. **Draggable divider** between the panes? Lightweight Charts v5 supports pane resizing. [Default behaviour]
+4. **Draggable divider** between the panes? Lightweight Charts v5 supports pane resizing. [Default behaviour:
+   resizable. Built with a styled divider in the border colour, because the default looked like a bright line]
 
 ## 8. Out of scope
 - Price-minus-TWAP deviation candles (the other option, not chosen).
