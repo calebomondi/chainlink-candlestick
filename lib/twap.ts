@@ -34,9 +34,18 @@ export interface TwapConfig {
   skipClosedBars: boolean;
 }
 
-export interface TwapPoint {
+/**
+ * How the TWAP moved during one bar (TWAP_CANDLES_PLAN.md §1). With f(x) = the TWAP
+ * if this bar's price were x: close = f(typical price) (the TWAP after the bar), open =
+ * the previous candle's close (or f(bar.open) at a session start / rolling warm-up),
+ * high/low = f(bar.high)/f(bar.low) widened to contain open and close.
+ */
+export interface TwapCandle {
   time: number;
-  value: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
 }
 
 export function typicalPrice(c: Candle): number {
@@ -72,6 +81,8 @@ export class TwapTracker {
   private incomplete = false;
   // Rolling state: prices of the last N-1 committed counted bars.
   private window: number[] = [];
+  /** Close of the last committed candle; the next candle opens here. Cleared at a session reset (Session mode). */
+  private prevClose: number | null = null;
 
   constructor(
     private readonly cfg: TwapConfig,
@@ -80,8 +91,8 @@ export class TwapTracker {
     for (const c of history) this.update(c);
   }
 
-  /** Apply the forming bar. Returns its TWAP point, or null if it has none (or is older than the forming bar). */
-  update(bar: Candle): TwapPoint | null {
+  /** Apply the forming bar. Returns its TWAP candle, or null if it has none (or is older than the forming bar). */
+  update(bar: Candle): TwapCandle | null {
     if (this.forming && bar.time < this.forming.time) return null;
     if (this.anchor === null) {
       this.anchor = sessionAnchor(bar.time, this.cfg.tf);
@@ -103,8 +114,12 @@ export class TwapTracker {
       this.sum = 0;
       this.count = 0;
       this.incomplete = false;
+      if (this.cfg.mode === "session") this.prevClose = null;
     }
     if (!this.counted(bar)) return;
+    // The bar's final candle, from the state before it's added.
+    const candle = this.pointFor(bar);
+    if (candle) this.prevClose = candle.close;
     const p = typicalPrice(bar);
     this.sum += p;
     this.count++;
@@ -114,28 +129,42 @@ export class TwapTracker {
     }
   }
 
-  private pointFor(bar: Candle): TwapPoint | null {
+  private pointFor(bar: Candle): TwapCandle | null {
     if (!this.counted(bar)) return null;
-    const p = typicalPrice(bar);
+    let f: (x: number) => number;
+    let prev: number | null;
     if (this.cfg.mode === "session") {
       const sameSession = sessionAnchor(bar.time, this.cfg.tf) === this.anchor;
       if (sameSession && this.incomplete) return null;
       const sum = sameSession ? this.sum : 0;
       const count = sameSession ? this.count : 0;
-      return { time: bar.time, value: (sum + p) / (count + 1) };
+      f = (x) => (sum + x) / (count + 1);
+      prev = sameSession ? this.prevClose : null;
+    } else {
+      const n = this.cfg.mode;
+      if (this.window.length < n - 1) return null;
+      // Re-summing ≤ 49 values keeps the result exact (no running-sum drift).
+      const sum = this.window.reduce((s, v) => s + v, 0);
+      f = (x) => (sum + x) / n;
+      prev = this.prevClose;
     }
-    const n = this.cfg.mode;
-    if (this.window.length < n - 1) return null;
-    // Re-summing ≤ 49 values keeps the result exact (no running-sum drift).
-    const sum = this.window.reduce((s, v) => s + v, p);
-    return { time: bar.time, value: sum / n };
+    const close = f(typicalPrice(bar));
+    const open = prev ?? f(bar.open);
+    // Widen to contain open and close: a gap can put open outside [f(low), f(high)].
+    return {
+      time: bar.time,
+      open,
+      high: Math.max(open, close, f(bar.high)),
+      low: Math.min(open, close, f(bar.low)),
+      close,
+    };
   }
 }
 
-/** TWAP points for ascending, deduped candles (TWAP_PLAN.md §1.2). */
-export function computeTwap(candles: readonly Candle[], cfg: TwapConfig): TwapPoint[] {
+/** TWAP candles for ascending, deduped price candles (TWAP_PLAN.md §1.2, TWAP_CANDLES_PLAN.md §1). */
+export function computeTwap(candles: readonly Candle[], cfg: TwapConfig): TwapCandle[] {
   const tracker = new TwapTracker(cfg);
-  const points: TwapPoint[] = [];
+  const points: TwapCandle[] = [];
   for (const c of candles) {
     const p = tracker.update(c);
     if (p) points.push(p);

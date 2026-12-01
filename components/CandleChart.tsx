@@ -17,7 +17,7 @@ import type { LiveChartApi } from "@/hooks/useLiveBar";
 import { formatCrosshairTime, formatTickMark } from "@/lib/chart-time";
 import { priceFormatFor } from "@/lib/format";
 import type { Candle } from "@/lib/providers/types";
-import type { TwapPoint } from "@/lib/twap";
+import type { TwapCandle } from "@/lib/twap";
 
 export const CHART_COLORS = {
   background: "#0b0e11",
@@ -30,9 +30,9 @@ export const CHART_COLORS = {
 } as const;
 
 export interface TwapLine {
-  points: TwapPoint[];
+  points: TwapCandle[];
   /** The forming bar's point, applied with `series.update`. */
-  live: TwapPoint | null;
+  live: TwapCandle | null;
   /** Axis label, e.g. "TWAP" or "TWAP 20". */
   title: string;
 }
@@ -191,7 +191,7 @@ export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover, tw
     const line = twapSeriesRef.current;
     if (!line) return;
     const points = twapPoints ?? [];
-    line.setData(points.map((p) => ({ time: p.time as UTCTimestamp, value: p.value })));
+    line.setData(points.map((p) => ({ time: p.time as UTCTimestamp, value: p.close })));
     line.applyOptions({ visible: twapPoints !== undefined, title: twapTitle ?? "" });
     lastTwapTime.current = points.at(-1)?.time ?? null;
   }, [twapPoints, twapTitle]);
@@ -202,7 +202,7 @@ export function CandleChart({ candles, seriesKey, ref, onReachStart, onHover, tw
     const line = twapSeriesRef.current;
     if (!line || !twapLive) return;
     if (lastTwapTime.current !== null && twapLive.time < lastTwapTime.current) return;
-    line.update({ time: twapLive.time as UTCTimestamp, value: twapLive.value });
+    line.update({ time: twapLive.time as UTCTimestamp, value: twapLive.close });
     lastTwapTime.current = twapLive.time;
   }, [twapLive]);
 

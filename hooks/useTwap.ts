@@ -2,9 +2,9 @@
 
 import { useMemo } from "react";
 import type { Candle } from "@/lib/providers/types";
-import { computeTwap, TwapTracker, type TwapConfig, type TwapPoint } from "@/lib/twap";
+import { computeTwap, TwapTracker, type TwapConfig, type TwapCandle } from "@/lib/twap";
 
-const NO_POINTS: TwapPoint[] = [];
+const NO_POINTS: TwapCandle[] = [];
 
 /**
  * TWAP line for the chart (TWAP_PLAN.md §3.2).
@@ -18,7 +18,7 @@ export function useTwap(
   candles: Candle[],
   currentBar: Candle | null,
   cfg: TwapConfig | null,
-): { points: TwapPoint[]; live: TwapPoint | null } {
+): { points: TwapCandle[]; live: TwapCandle | null } {
   const points = useMemo(() => (cfg ? computeTwap(candles, cfg) : NO_POINTS), [candles, cfg]);
   const tracker = useMemo(() => (cfg ? new TwapTracker(cfg, candles) : null), [candles, cfg]);
   // `update` mutates the tracker, but it's idempotent for a given bar: the same bar

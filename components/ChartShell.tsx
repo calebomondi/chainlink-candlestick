@@ -94,7 +94,7 @@ export function ChartShell({ initialSymbol, initialTf, initialTwap, symbols, gro
   const twap = useTwap(shownCandles, currentBar, twapCfg);
   const twapLine = twapCfg ? { ...twap, title: twapTitle(twapCfg.mode) } : null;
   // Not hovering: the forming bar's TWAP, if it has one, so the legend matches the live bar.
-  const currentTwap = twapLine && currentBar ? (twap.live?.time === currentBar.time ? twap.live.value : null) : null;
+  const currentTwap = twapLine && currentBar ? (twap.live?.time === currentBar.time ? twap.live.close : null) : null;
 
   return (
     <div className="shell">
