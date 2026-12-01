@@ -127,7 +127,7 @@ export function ChartShell({ initialSymbol, initialTf, initialTwap, symbols, gro
           bar={hovered?.bar ?? currentBar}
           reference={lastPrice}
           hovering={hovered !== null}
-          twap={(hovered ? hovered.twap : currentTwap)?.close ?? null}
+          twap={hovered ? hovered.twap : currentTwap}
           twapLabel={twapSeries?.title}
         />
         {loadingOlder && (

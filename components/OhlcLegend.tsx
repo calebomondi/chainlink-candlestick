@@ -1,13 +1,14 @@
 import { formatChange, formatPrice, priceFormatFor } from "@/lib/format";
 import type { Candle } from "@/lib/providers/types";
+import type { TwapCandle } from "@/lib/twap";
 
 interface Props {
   bar: Candle | null;
   /** Precision reference, so every value lines up (e.g. the last close). */
   reference: number | undefined;
   hovering: boolean;
-  /** TWAP at this bar, if the overlay is on and the bar has a point. */
-  twap?: number | null;
+  /** TWAP candle at this bar, if TWAP is on and the bar has one. */
+  twap?: TwapCandle | null;
   /** Label for the TWAP value, e.g. "TWAP 20". */
   twapLabel?: string;
 }
@@ -33,9 +34,12 @@ export function OhlcLegend({ bar, reference, hovering, twap, twapLabel = "TWAP" 
         C <b>{fmt(bar.close)}</b>
       </span>
       <span className={up ? "up" : "down"}>{formatChange(bar.open, bar.close)}</span>
-      {twap != null && (
-        <span className="twap" data-testid="ohlc-twap" title={`Close vs ${twapLabel}`}>
-          {twapLabel} <b>{fmt(twap)}</b> <span className={bar.close >= twap ? "up" : "down"}>{formatChange(twap, bar.close)}</span>
+      {twap && (
+        <span className="twap" data-testid="ohlc-twap">
+          {twapLabel} O <b>{fmt(twap.open)}</b> H <b>{fmt(twap.high)}</b> L <b>{fmt(twap.low)}</b> C <b>{fmt(twap.close)}</b>{" "}
+          <span className={bar.close >= twap.close ? "up" : "down"} title={`Price close vs ${twapLabel} close`}>
+            {formatChange(twap.close, bar.close)} vs {twapLabel}
+          </span>
         </span>
       )}
     </div>
